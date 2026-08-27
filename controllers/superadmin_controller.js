@@ -324,6 +324,330 @@ class SuperAdminController {
       return res.status(400).json({ error: err.message || 'Gemini API connection test failed.' });
     }
   }
+
+  /**
+   * Mobile App Version Management
+   */
+  static async getMobileVersions(req, res) {
+    try {
+      const versions = await SuperAdminRepository.getAllMobileVersions();
+      return res.json(versions);
+    } catch (err) {
+      console.error(err);
+      return res.status(500).json({ error: 'Failed to retrieve mobile versions.' });
+    }
+  }
+
+  static async createMobileVersion(req, res) {
+    const {
+      version_name, version_code, is_latest, is_required, release_notes,
+      min_version, min_version_code, is_active
+    } = req.body;
+
+    if (!version_name || !version_code) {
+      return res.status(400).json({ error: 'Version name and version code are required.' });
+    }
+
+    try {
+      if (is_latest) {
+        await SuperAdminRepository.resetLatestMobileVersion();
+      }
+
+      const versionId = await SuperAdminRepository.createMobileVersion({
+        version_name,
+        version_code: parseInt(version_code, 10),
+        is_latest: is_latest ? 1 : 0,
+        is_required: is_required ? 1 : 0,
+        release_notes,
+        min_version,
+        min_version_code: min_version_code ? parseInt(min_version_code, 10) : null,
+        is_active: is_active !== undefined ? (is_active ? 1 : 0) : 1,
+        created_by: req.user.id
+      });
+
+      await SuperAdminRepository.addAuditLog(
+        null,
+        req.user.id,
+        'MOBILE_VERSION_CREATED',
+        `Created mobile app version ${version_name} (Code: ${version_code})`,
+        req.ip
+      );
+
+      return res.status(201).json({
+        message: 'Mobile app version created successfully.',
+        id: versionId
+      });
+    } catch (err) {
+      console.error(err);
+      if (err.code === 'ER_DUP_ENTRY') {
+        return res.status(400).json({ error: `Version code ${version_code} is already in use. It must increase for every release.` });
+      }
+      return res.status(500).json({ error: 'Failed to create mobile app version.' });
+    }
+  }
+
+  static async updateMobileVersion(req, res) {
+    const { id } = req.params;
+    const {
+      version_name, version_code, is_latest, is_required, release_notes,
+      min_version, min_version_code, is_active
+    } = req.body;
+
+    if (!version_name || !version_code) {
+      return res.status(400).json({ error: 'Version name and version code are required.' });
+    }
+
+    try {
+      if (is_latest) {
+        await SuperAdminRepository.resetLatestMobileVersion();
+      }
+
+      const success = await SuperAdminRepository.updateMobileVersion(id, {
+        version_name,
+        version_code: parseInt(version_code, 10),
+        is_latest: is_latest ? 1 : 0,
+        is_required: is_required ? 1 : 0,
+        release_notes,
+        min_version,
+        min_version_code: min_version_code ? parseInt(min_version_code, 10) : null,
+        is_active: is_active ? 1 : 0
+      });
+
+      if (!success) {
+        return res.status(404).json({ error: 'Mobile version not found.' });
+      }
+
+      await SuperAdminRepository.addAuditLog(
+        null,
+        req.user.id,
+        'MOBILE_VERSION_UPDATED',
+        `Updated mobile app version ${version_name} (Code: ${version_code})`,
+        req.ip
+      );
+
+      return res.json({ message: 'Mobile app version updated successfully.' });
+    } catch (err) {
+      console.error(err);
+      if (err.code === 'ER_DUP_ENTRY') {
+        return res.status(400).json({ error: `Version code ${version_code} is already in use.` });
+      }
+      return res.status(500).json({ error: 'Failed to update mobile app version.' });
+    }
+  }
+
+  static async deleteMobileVersion(req, res) {
+    const { id } = req.params;
+    try {
+      const success = await SuperAdminRepository.deleteMobileVersion(id);
+      if (!success) {
+        return res.status(404).json({ error: 'Mobile version not found.' });
+      }
+
+      await SuperAdminRepository.addAuditLog(
+        null,
+        req.user.id,
+        'MOBILE_VERSION_DELETED',
+        `Deleted mobile app version ID: ${id}`,
+        req.ip
+      );
+
+      return res.json({ message: 'Mobile app version deleted successfully.' });
+    } catch (err) {
+      console.error(err);
+      return res.status(500).json({ error: 'Failed to delete mobile app version.' });
+    }
+  }
+
+  /* ========================================================================= */
+  /* DISTRIBUTOR MANAGEMENT                                                    */
+  /* ========================================================================= */
+  static async getDistributors(req, res) {
+    try {
+      const distributors = await SuperAdminRepository.getAllDistributors();
+      return res.json(distributors);
+    } catch (err) {
+      console.error(err);
+      return res.status(500).json({ error: 'Failed to retrieve distributors.' });
+    }
+  }
+
+  static async createDistributor(req, res) {
+    const { name, contact_person, email, phone, address } = req.body;
+    if (!name || !name.trim()) {
+      return res.status(400).json({ error: 'Distributor name is required.' });
+    }
+
+    try {
+      const id = await SuperAdminRepository.createDistributor({
+        name: name.trim(),
+        contact_person,
+        email,
+        phone,
+        address
+      });
+
+      await SuperAdminRepository.addAuditLog(
+        null,
+        req.user.id,
+        'DISTRIBUTOR_CREATED',
+        `Created distributor '${name}' (ID: ${id})`,
+        req.ip
+      );
+
+      return res.status(201).json({ message: 'Distributor created successfully.', id });
+    } catch (err) {
+      console.error(err);
+      if (err.code === 'ER_DUP_ENTRY') {
+        return res.status(400).json({ error: `Distributor '${name}' already exists.` });
+      }
+      return res.status(500).json({ error: 'Failed to create distributor.' });
+    }
+  }
+
+  static async updateDistributor(req, res) {
+    const { id } = req.params;
+    const { name, contact_person, email, phone, address, is_active } = req.body;
+
+    if (!name || !name.trim()) {
+      return res.status(400).json({ error: 'Distributor name is required.' });
+    }
+
+    try {
+      const success = await SuperAdminRepository.updateDistributor(id, {
+        name: name.trim(),
+        contact_person,
+        email,
+        phone,
+        address,
+        is_active
+      });
+
+      if (!success) {
+        return res.status(404).json({ error: 'Distributor not found.' });
+      }
+
+      await SuperAdminRepository.addAuditLog(
+        null,
+        req.user.id,
+        'DISTRIBUTOR_UPDATED',
+        `Updated distributor ID ${id} ('${name}')`,
+        req.ip
+      );
+
+      return res.json({ message: 'Distributor updated successfully.' });
+    } catch (err) {
+      console.error(err);
+      if (err.code === 'ER_DUP_ENTRY') {
+        return res.status(400).json({ error: `Distributor name '${name}' is already in use.` });
+      }
+      return res.status(500).json({ error: 'Failed to update distributor.' });
+    }
+  }
+
+  static async deleteDistributor(req, res) {
+    const { id } = req.params;
+    try {
+      const success = await SuperAdminRepository.deleteDistributor(id);
+      if (!success) {
+        return res.status(404).json({ error: 'Distributor not found.' });
+      }
+
+      await SuperAdminRepository.addAuditLog(
+        null,
+        req.user.id,
+        'DISTRIBUTOR_DELETED',
+        `Deleted distributor ID: ${id}`,
+        req.ip
+      );
+
+      return res.json({ message: 'Distributor deleted successfully.' });
+    } catch (err) {
+      console.error(err);
+      return res.status(500).json({ error: 'Failed to delete distributor.' });
+    }
+  }
+
+  /* ========================================================================= */
+  /* LICENSE MANAGEMENT                                                        */
+  /* ========================================================================= */
+  static async getLicenses(req, res) {
+    const { distributor_id, status, search } = req.query;
+    try {
+      const licenses = await SuperAdminRepository.getAllLicenses({ distributor_id, status, search });
+      return res.json(licenses);
+    } catch (err) {
+      console.error(err);
+      return res.status(500).json({ error: 'Failed to fetch licenses.' });
+    }
+  }
+
+  static async generateLicenses(req, res) {
+    const { distributor_id, count, subscription_plan_id, current_year_pricing, next_year_pricing } = req.body;
+
+    if (!distributor_id) {
+      return res.status(400).json({ error: 'Distributor ID is required.' });
+    }
+    const qty = parseInt(count) || 1;
+    if (qty < 1 || qty > 500) {
+      return res.status(400).json({ error: 'License count must be between 1 and 500.' });
+    }
+
+    try {
+      const distributor = await SuperAdminRepository.getDistributorById(distributor_id);
+      if (!distributor) {
+        return res.status(404).json({ error: 'Selected distributor not found.' });
+      }
+
+      const generated = await SuperAdminRepository.generateLicenses(
+        distributor_id,
+        qty,
+        subscription_plan_id || 1,
+        parseFloat(current_year_pricing || 1500),
+        parseFloat(next_year_pricing || 2000),
+        req.user.id
+      );
+
+      await SuperAdminRepository.addAuditLog(
+        null,
+        req.user.id,
+        'LICENSES_GENERATED',
+        `Generated ${generated.length} unique 12-digit licenses for distributor '${distributor.name}'`,
+        req.ip
+      );
+
+      return res.status(201).json({
+        message: `Successfully generated ${generated.length} unique 12-digit licenses for ${distributor.name}.`,
+        licenses: generated
+      });
+    } catch (err) {
+      console.error(err);
+      return res.status(500).json({ error: 'Failed to generate licenses.' });
+    }
+  }
+
+  static async deleteLicense(req, res) {
+    const { id } = req.params;
+    try {
+      const success = await SuperAdminRepository.deleteLicense(id);
+      if (!success) {
+        return res.status(400).json({ error: 'License not found or cannot be deleted (only unactivated available licenses can be deleted).' });
+      }
+
+      await SuperAdminRepository.addAuditLog(
+        null,
+        req.user.id,
+        'LICENSE_DELETED',
+        `Deleted available license ID: ${id}`,
+        req.ip
+      );
+
+      return res.json({ message: 'License deleted successfully.' });
+    } catch (err) {
+      console.error(err);
+      return res.status(500).json({ error: 'Failed to delete license.' });
+    }
+  }
 }
 
 module.exports = SuperAdminController;
+

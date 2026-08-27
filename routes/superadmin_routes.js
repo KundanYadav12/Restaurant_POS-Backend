@@ -17,6 +17,23 @@ router.put('/restaurants/:id/status', SuperAdminController.toggleStatus);
 router.get('/plans', SuperAdminController.getSubscriptionPlans);
 router.get('/logs', SuperAdminController.getLogs);
 
+// Mobile App Version Management Routes (Super Admin Only)
+router.get('/mobile-versions', SuperAdminController.getMobileVersions);
+router.post('/mobile-versions', SuperAdminController.createMobileVersion);
+router.put('/mobile-versions/:id', SuperAdminController.updateMobileVersion);
+router.delete('/mobile-versions/:id', SuperAdminController.deleteMobileVersion);
+
+// Distributor Management Routes (Super Admin Only)
+router.get('/distributors', SuperAdminController.getDistributors);
+router.post('/distributors', SuperAdminController.createDistributor);
+router.put('/distributors/:id', SuperAdminController.updateDistributor);
+router.delete('/distributors/:id', SuperAdminController.deleteDistributor);
+
+// License Management Routes (Super Admin Only)
+router.get('/licenses', SuperAdminController.getLicenses);
+router.post('/licenses/generate', SuperAdminController.generateLicenses);
+router.delete('/licenses/:id', SuperAdminController.deleteLicense);
+
 // Global Theme Management Routes (Super Admin Only)
 router.put('/theme', ThemeController.updateTheme);
 router.post('/theme/reset', ThemeController.resetTheme);

@@ -488,15 +488,6 @@ class AuthController {
     }
   }
 
-  static async getMe(req, res) {
-    try {
-      const user = await UserRepository.findById(req.user.id);
-      return res.json({ user: { ...user, restaurant_name: req.user.restaurant_name } });
-    } catch (err) {
-      return res.status(500).json({ error: 'Failed to fetch user profile.' });
-    }
-  }
-
   /**
    * Forced First-Time or Account Password Change
    */
@@ -551,6 +542,229 @@ class AuthController {
     } catch (err) {
       console.error('Password change error:', err);
       return res.status(500).json({ error: 'Failed to update password.' });
+    }
+  }
+
+  static async mobileVersionCheck(req, res) {
+    try {
+      const latest = await SuperAdminRepository.getLatestActiveMobileVersion();
+      return res.json({ latest });
+    } catch (err) {
+      console.error('[AuthController.mobileVersionCheck Error]', err);
+      return res.status(500).json({ error: 'Failed to perform version check.' });
+    }
+  }
+
+  /**
+   * License Key Validation for Self-Registration
+   */
+  static async validateLicense(req, res) {
+    const rawLicense = (req.body.license_id || req.query.license_id || '').toString().trim();
+    if (!rawLicense || !/^\d{12}$/.test(rawLicense)) {
+      return res.status(400).json({ error: 'Please enter a valid 12-digit numeric License ID.' });
+    }
+
+    try {
+      const [rows] = await pool.query(
+        `SELECT l.*, d.name as distributor_name, d.is_active as distributor_active, sp.name as plan_name
+         FROM licenses l
+         JOIN distributors d ON l.distributor_id = d.id
+         LEFT JOIN subscription_plans sp ON l.subscription_plan_id = sp.id
+         WHERE l.license_id = ?`,
+        [rawLicense]
+      );
+
+      if (rows.length === 0) {
+        return res.status(400).json({ error: 'License ID not found. Please verify and try again.' });
+      }
+
+      const license = rows[0];
+
+      if (license.status === 'activated') {
+        return res.status(400).json({ error: 'This License ID has already been activated and used by another store.' });
+      }
+
+      if (license.status === 'expired') {
+        return res.status(400).json({ error: 'This License ID has expired.' });
+      }
+
+      if (!license.distributor_active) {
+        return res.status(400).json({ error: 'Distributor associated with this license is currently inactive.' });
+      }
+
+      return res.json({
+        valid: true,
+        license_id: license.license_id,
+        distributor_name: license.distributor_name,
+        plan_name: license.plan_name || 'Standard Plan',
+        current_year_pricing: parseFloat(license.current_year_pricing || 1500),
+        next_year_pricing: parseFloat(license.next_year_pricing || 2000)
+      });
+    } catch (err) {
+      console.error('[validateLicense Error]', err);
+      return res.status(500).json({ error: 'Failed to validate License ID.' });
+    }
+  }
+
+  /**
+   * Atomic Store Self-Registration Using License Key
+   */
+  static async registerWithLicense(req, res) {
+    const { license_id, restaurant_name, owner_name, email, phone, password } = req.body;
+    const ipAddress = req.ip || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+
+    const cleanLicense = (license_id || '').toString().trim();
+    const cleanEmail = (email || '').toString().trim().toLowerCase();
+    const rawPhone = (phone || '').toString().trim();
+    const rawRestName = (restaurant_name || '').toString().trim();
+    const rawOwnerName = (owner_name || '').toString().trim();
+
+    if (!cleanLicense || !/^\d{12}$/.test(cleanLicense)) {
+      return res.status(400).json({ error: 'Valid 12-digit License ID is required.' });
+    }
+    if (!cleanEmail || !password) {
+      return res.status(400).json({ error: 'Email address and password are required.' });
+    }
+    if (password.length < 6) {
+      return res.status(400).json({ error: 'Password must be at least 6 characters long.' });
+    }
+
+    const emailPrefix = cleanEmail.split('@')[0] || 'User';
+    const cleanRestName = rawRestName || `${emailPrefix.charAt(0).toUpperCase() + emailPrefix.slice(1)}'s Store`;
+    const cleanOwnerName = rawOwnerName || (emailPrefix.charAt(0).toUpperCase() + emailPrefix.slice(1));
+    const cleanPhone = rawPhone || null;
+
+    const connection = await pool.getConnection();
+
+    try {
+      await connection.beginTransaction();
+
+      // 1. Lock and validate license record
+      const [licenses] = await connection.query(
+        'SELECT * FROM licenses WHERE license_id = ? FOR UPDATE',
+        [cleanLicense]
+      );
+
+      if (licenses.length === 0) {
+        throw new Error('License ID not found.');
+      }
+
+      const license = licenses[0];
+
+      if (license.status !== 'available') {
+        throw new Error('This License ID has already been activated and used.');
+      }
+
+      // 2. Validate email uniqueness
+      const [existingUsers] = await connection.query(
+        'SELECT id FROM users WHERE email = ?',
+        [cleanEmail]
+      );
+
+      if (existingUsers.length > 0) {
+        throw new Error('Email address is already registered. Please sign in or use a different email.');
+      }
+
+      // 3. Create Restaurant Record
+      const [restRes] = await connection.query(
+        `INSERT INTO restaurants (
+          name, email, phone, owner_name, owner_email, owner_mobile,
+          license_id, distributor_id, subscription_plan_id,
+          subscription_status, subscription_start_at, subscription_expires_at,
+          current_year_pricing, next_year_pricing, created_at
+        ) VALUES (
+          ?, ?, ?, ?, ?, ?,
+          ?, ?, ?,
+          'active', NOW(), DATE_ADD(NOW(), INTERVAL 12 MONTH),
+          ?, ?, NOW()
+        )`,
+        [
+          cleanRestName, cleanEmail, cleanPhone, cleanOwnerName, cleanEmail, cleanPhone,
+          cleanLicense, license.distributor_id, license.subscription_plan_id || 1,
+          parseFloat(license.current_year_pricing || 1500), parseFloat(license.next_year_pricing || 2000)
+        ]
+      );
+
+      const restaurantId = restRes.insertId;
+
+      // 4. Create Owner Admin User Record
+      const passwordHash = await bcrypt.hash(password, 10);
+      const [userRes] = await connection.query(
+        `INSERT INTO users (
+          restaurant_id, name, username, email, password_hash, role, is_active, must_change_password, is_verified, created_at
+        ) VALUES (
+          ?, ?, ?, ?, ?, 'admin', 1, 0, 1, NOW()
+        )`,
+        [restaurantId, cleanOwnerName, cleanEmail, cleanEmail, passwordHash]
+      );
+
+      const userId = userRes.insertId;
+
+      // 5. Update License to Activated
+      await connection.query(
+        `UPDATE licenses SET status = 'activated', restaurant_id = ?, user_id = ?, activated_at = NOW(), updated_at = NOW() WHERE id = ?`,
+        [restaurantId, userId, license.id]
+      );
+
+      // 6. Record Subscription History
+      await connection.query(
+        `INSERT INTO subscription_history (restaurant_id, license_id, year, amount_charged, start_date, expiry_date)
+         VALUES (?, ?, YEAR(NOW()), ?, NOW(), DATE_ADD(NOW(), INTERVAL 12 MONTH))`,
+        [restaurantId, cleanLicense, parseFloat(license.current_year_pricing || 1500)]
+      );
+
+      // 7. Initialize default receipt settings
+      await connection.query(
+        `INSERT INTO receipt_settings (restaurant_id, restaurant_name, phone, email, thank_you_message)
+         VALUES (?, ?, ?, ?, 'Thank You! Visit Again.')
+         ON DUPLICATE KEY UPDATE restaurant_name = VALUES(restaurant_name)`,
+        [restaurantId, cleanRestName, cleanPhone, cleanEmail]
+      );
+
+      await connection.commit();
+
+      // 8. Generate JWT session for immediate login
+      const activeSessionId = crypto.randomBytes(16).toString('hex');
+      await pool.query('UPDATE users SET active_session_id = ?, last_login_at = NOW() WHERE id = ?', [activeSessionId, userId]);
+
+      const tokenPayload = {
+        id: userId,
+        restaurant_id: restaurantId,
+        role: 'admin',
+        session_id: activeSessionId
+      };
+
+      const accessToken = jwt.sign(tokenPayload, JWT_SECRET, { expiresIn: JWT_EXPIRY });
+      const refreshToken = jwt.sign(tokenPayload, JWT_REFRESH_SECRET, { expiresIn: JWT_REFRESH_EXPIRY });
+
+      await SuperAdminRepository.addAuditLog(
+        restaurantId,
+        userId,
+        'STORE_REGISTERED_WITH_LICENSE',
+        `Store '${cleanRestName}' registered & license '${cleanLicense}' activated successfully.`,
+        ipAddress
+      );
+
+      return res.status(201).json({
+        message: 'Registration and license activation successful!',
+        accessToken,
+        refreshToken,
+        user: {
+          id: userId,
+          name: cleanOwnerName,
+          username: cleanEmail,
+          email: cleanEmail,
+          role: 'admin',
+          restaurant_id: restaurantId
+        }
+      });
+
+    } catch (err) {
+      await connection.rollback();
+      console.error('[registerWithLicense Error]', err);
+      return res.status(400).json({ error: err.message || 'Registration failed.' });
+    } finally {
+      connection.release();
     }
   }
 }

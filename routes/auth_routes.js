@@ -6,6 +6,9 @@ const router = express.Router();
 router.post('/login', AuthController.login);
 router.post('/logout', optionalAuthenticateToken, AuthController.logout);
 router.post('/refresh', AuthController.refreshToken);
+router.get('/mobile-version-check', AuthController.mobileVersionCheck);
+router.post('/validate-license', AuthController.validateLicense);
+router.post('/register-license', AuthController.registerWithLicense);
 router.get('/me', authenticateToken, AuthController.getMe);
 
 // OTP & Account Activation / Forgot Password Routes

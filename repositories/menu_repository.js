@@ -3,7 +3,7 @@ const pool = require('../config/db');
 class MenuRepository {
   static async getAll(restaurantId, filters = {}) {
     const { category_id, search, is_available, is_veg, limit, offset } = filters;
-    let query = 'SELECT m.*, c.name as category_name FROM menu_items m JOIN categories c ON m.category_id = c.id WHERE m.restaurant_id = ?';
+    let query = 'SELECT m.*, c.name as category_name FROM menu_items m LEFT JOIN categories c ON m.category_id = c.id WHERE m.restaurant_id = ?';
     const params = [restaurantId];
 
     if (category_id) {

@@ -5,6 +5,9 @@ class MenuController {
   static async getAll(req, res) {
     try {
       const restaurantId = req.user.restaurant_id;
+      const userAgent = req.headers['user-agent'] || 'unknown';
+      console.log(`[GET /api/menu] User ID: ${req.user.id}, Restaurant ID: ${restaurantId}, Role: ${req.user.role}, User-Agent: ${userAgent}`);
+      
       const filters = {
         category_id: req.query.category_id,
         search: req.query.search,
@@ -15,9 +18,10 @@ class MenuController {
       };
       
       const items = await MenuRepository.getAll(restaurantId, filters);
+      console.log(`[GET /api/menu] Success — Returned ${items ? items.length : 0} item(s) for restaurant_id ${restaurantId}`);
       return res.json(items);
     } catch (err) {
-      console.error(err);
+      console.error('[GET /api/menu Error]', err);
       return res.status(500).json({ error: 'Failed to fetch menu items.' });
     }
   }

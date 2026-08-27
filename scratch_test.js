@@ -1,32 +1,29 @@
-const path = require('path');
-require('dotenv').config({ path: path.join(__dirname, '.env') });
-
+require('dotenv').config();
 const pool = require('./config/db');
 
-async function testConnection() {
+async function main() {
   try {
-    console.log('Testing MySQL Connection...');
-    const [dbRows] = await pool.query('SELECT 1 + 1 AS solution');
-    console.log('DB Connection OK:', dbRows);
+    console.log('=== RESTAURANTS ===');
+    const [restaurants] = await pool.query('SELECT * FROM restaurants');
+    console.log(JSON.stringify(restaurants, null, 2));
 
-    try {
-      const [themeRows] = await pool.query('SELECT * FROM global_theme_settings ORDER BY id ASC LIMIT 1');
-      console.log('global_theme_settings rows:', themeRows);
-    } catch (tErr) {
-      console.error('global_theme_settings table query error:', tErr.message);
-    }
+    console.log('\n=== USERS ===');
+    const [users] = await pool.query('SELECT id, restaurant_id, name, username, role, is_active FROM users');
+    console.log(JSON.stringify(users, null, 2));
 
-    try {
-      const [userRows] = await pool.query('SELECT id, username, role FROM users LIMIT 5');
-      console.log('users rows:', userRows);
-    } catch (uErr) {
-      console.error('users table query error:', uErr.message);
-    }
+    console.log('\n=== CATEGORIES ===');
+    const [categories] = await pool.query('SELECT id, restaurant_id, name, seq FROM categories');
+    console.log(JSON.stringify(categories, null, 2));
+
+    console.log('\n=== MENU ITEMS ===');
+    const [menuItems] = await pool.query('SELECT id, restaurant_id, category_id, name, price, is_available FROM menu_items');
+    console.log(JSON.stringify(menuItems, null, 2));
+
   } catch (err) {
-    console.error('Database connection failed:', err);
+    console.error('Error:', err);
   } finally {
     process.exit(0);
   }
 }
 
-testConnection();
+main();
