@@ -101,26 +101,19 @@ class OrderRepository {
 
           let currentSeq = parseInt(seqRows[0]?.last_seq || 0, 10);
 
-          // 3. If currentSeq is 0, check max existing order sequence number for today from orders table
-          if (currentSeq === 0) {
-            const [maxOrd] = await connection.execute(
-              'SELECT unique_order_number FROM orders WHERE restaurant_id = ? AND unique_order_number LIKE ? ORDER BY id DESC',
-              [restaurantId, `${datePrefix}%`]
-            );
-            for (const row of maxOrd) {
-              const parts = (row.unique_order_number || '').split('-');
-              const num = parseInt(parts[parts.length - 1], 10);
-              if (!isNaN(num) && num > currentSeq) {
-                currentSeq = num;
-              }
-            }
+          // 3. Always sync against this restaurant's max sequence in orders for today
+          // (orders.uniq_restaurant_order_number is scoped per restaurant_id)
+          const [maxOrd] = await connection.execute(
+            "SELECT MAX(CAST(SUBSTRING_INDEX(unique_order_number, '-', -1) AS UNSIGNED)) as max_seq FROM orders WHERE restaurant_id = ? AND unique_order_number LIKE ?",
+            [restaurantId, `${datePrefix}%`]
+          );
+          const restaurantMax = parseInt(maxOrd[0]?.max_seq || 0, 10);
+          if (!isNaN(restaurantMax) && restaurantMax > currentSeq) {
+            currentSeq = restaurantMax;
           }
 
-          // 4. Calculate next sequence number (bump by attempt offset on retries to guarantee progress)
-          let nextSeq = currentSeq + 1;
-          if (attempts > 1) {
-            nextSeq = Math.max(nextSeq, currentSeq + (attempts - 1));
-          }
+          // 4. Calculate next sequence number (advance by attempt count on retries)
+          const nextSeq = currentSeq + attempts;
 
           // 5. Save updated last_seq
           await connection.execute(
