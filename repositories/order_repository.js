@@ -71,9 +71,10 @@ class OrderRepository {
 
         // 1. Fetch GST Settings
         const [settingsRows] = await connection.execute(
-          'SELECT gst_mode FROM receipt_settings WHERE restaurant_id = ?',
+          'SELECT gst_enabled, gst_mode FROM receipt_settings WHERE restaurant_id = ?',
           [restaurantId]
         );
+        const isGstEnabled = settingsRows[0]?.gst_enabled !== undefined ? Boolean(Number(settingsRows[0].gst_enabled)) : true;
         const gstMode = settingsRows[0]?.gst_mode || 'excluded';
 
         // 2. Concurrency-Safe Daily Order Number Generation (Format: ORD-YYYYMMDD-0001)
@@ -147,14 +148,18 @@ class OrderRepository {
         );
         const orderId = orderResult.insertId;
 
-        // 4. Insert Order Items (Respect GST Mode)
+        // 4. Insert Order Items (Respect GST Enabled & GST Mode)
         for (const item of items) {
           const itemPrice = isNaN(parseFloat(item.price)) ? 0.00 : parseFloat(item.price);
-          const itemGstRate = isNaN(parseFloat(item.gst_rate)) ? 0.00 : parseFloat(item.gst_rate);
+          const rawGstRate = isNaN(parseFloat(item.gst_rate)) ? 0.00 : parseFloat(item.gst_rate);
+          const itemGstRate = isGstEnabled ? rawGstRate : 0.00;
           const itemQuantity = isNaN(parseInt(item.quantity)) ? 1 : parseInt(item.quantity);
 
           let unitPrice, itemTax;
-          if (gstMode === 'included') {
+          if (!isGstEnabled || itemGstRate === 0) {
+            unitPrice = itemPrice;
+            itemTax = 0.00;
+          } else if (gstMode === 'included') {
             unitPrice = parseFloat((itemPrice / (1 + (itemGstRate / 100))).toFixed(4));
             itemTax = parseFloat(((itemPrice * itemQuantity) - (unitPrice * itemQuantity)).toFixed(2));
           } else {

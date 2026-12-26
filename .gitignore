@@ -38,3 +38,10 @@ coverage/
 # OS Files
 .DS_Store
 Thumbs.db
+
+# Test & Scratch Files
+scratch_*.js
+test_*.js
+*.test.js
+*.spec.js
+virtual_printers/

@@ -219,20 +219,15 @@ class ReportRepository {
     }
 
     // 1. Fetch GST Slabs Breakdown (0%, 5%, 12%, 18%, 28%)
+    // Note: order_items.price already stores the base (tax-excluded) unit price for both included and excluded modes.
     const [slabRows] = await pool.execute(
       `SELECT 
         COALESCE(oi.gst_rate, 0.00) as gst_rate,
-        SUM(
-          CASE 
-            WHEN rs.gst_mode = 'included' THEN (oi.price / (1 + (COALESCE(oi.gst_rate, 0) / 100))) * oi.quantity
-            ELSE (oi.price * oi.quantity)
-          END
-        ) as taxable_amount,
+        SUM(oi.price * oi.quantity) as taxable_amount,
         SUM(oi.tax_amount) as total_gst,
         COUNT(DISTINCT o.id) as invoice_count
        FROM order_items oi
        JOIN orders o ON oi.order_id = o.id
-       LEFT JOIN receipt_settings rs ON o.restaurant_id = rs.restaurant_id
        WHERE o.restaurant_id = ? 
          AND o.created_at >= ? 
          AND o.created_at <= ? 

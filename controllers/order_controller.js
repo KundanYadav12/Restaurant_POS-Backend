@@ -236,28 +236,18 @@ class OrderController {
         page
       };
 
-      if (role === 'cashier') {
-        filters.cashier_id = req.user.id;
-        const twelveHoursAgo = new Date(Date.now() - 12 * 60 * 60 * 1000);
-        filters.date_from = twelveHoursAgo.toISOString().slice(0, 19).replace('T', ' ');
-      } else {
-        if (req.query.cashier_id && req.query.cashier_id !== 'all') {
-          filters.cashier_id = req.query.cashier_id;
-        }
-        
-        if (req.query.date_from) {
-          const rawFrom = req.query.date_from.trim();
-          filters.date_from = rawFrom.length === 10 ? `${rawFrom} 00:00:00` : rawFrom;
-        } else {
-          // Default 15 days retention filter limit
-          const fifteenDaysAgo = new Date(Date.now() - 15 * 24 * 60 * 60 * 1000);
-          filters.date_from = fifteenDaysAgo.toISOString().slice(0, 19).replace('T', ' ');
-        }
+      if (req.query.cashier_id && req.query.cashier_id !== 'all') {
+        filters.cashier_id = req.query.cashier_id;
+      }
 
-        if (req.query.date_to) {
-          const rawTo = req.query.date_to.trim();
-          filters.date_to = rawTo.length === 10 ? `${rawTo} 23:59:59` : rawTo;
-        }
+      if (req.query.date_from) {
+        const rawFrom = req.query.date_from.trim();
+        filters.date_from = rawFrom.length === 10 ? `${rawFrom} 00:00:00` : rawFrom;
+      }
+
+      if (req.query.date_to) {
+        const rawTo = req.query.date_to.trim();
+        filters.date_to = rawTo.length === 10 ? `${rawTo} 23:59:59` : rawTo;
       }
 
       const result = await OrderRepository.getHistory(restaurantId, filters);
@@ -279,15 +269,9 @@ class OrderController {
         search: req.query.search
       };
 
-      if (role === 'cashier') {
-        filters.cashier_id = req.user.id;
-        const twelveHoursAgo = new Date(Date.now() - 12 * 60 * 60 * 1000);
-        filters.date_from = twelveHoursAgo.toISOString().slice(0, 19).replace('T', ' ');
-      } else {
-        if (req.query.cashier_id && req.query.cashier_id !== 'all') filters.cashier_id = req.query.cashier_id;
-        if (req.query.date_from) filters.date_from = req.query.date_from;
-        if (req.query.date_to) filters.date_to = req.query.date_to;
-      }
+      if (req.query.cashier_id && req.query.cashier_id !== 'all') filters.cashier_id = req.query.cashier_id;
+      if (req.query.date_from) filters.date_from = req.query.date_from;
+      if (req.query.date_to) filters.date_to = req.query.date_to;
 
       const orders = await OrderRepository.getHistory(restaurantId, filters);
 
@@ -345,15 +329,9 @@ class OrderController {
         search: req.query.search
       };
 
-      if (role === 'cashier') {
-        filters.cashier_id = req.user.id;
-        const twelveHoursAgo = new Date(Date.now() - 12 * 60 * 60 * 1000);
-        filters.date_from = twelveHoursAgo.toISOString().slice(0, 19).replace('T', ' ');
-      } else {
-        if (req.query.cashier_id && req.query.cashier_id !== 'all') filters.cashier_id = req.query.cashier_id;
-        if (req.query.date_from) filters.date_from = req.query.date_from;
-        if (req.query.date_to) filters.date_to = req.query.date_to;
-      }
+      if (req.query.cashier_id && req.query.cashier_id !== 'all') filters.cashier_id = req.query.cashier_id;
+      if (req.query.date_from) filters.date_from = req.query.date_from;
+      if (req.query.date_to) filters.date_to = req.query.date_to;
 
       const orders = await OrderRepository.getHistory(restaurantId, filters);
 
